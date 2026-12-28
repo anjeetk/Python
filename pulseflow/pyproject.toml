@@ -1,0 +1,38 @@
+[build-system]
+requires = ["uv_build>=0.13.15,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "pulseflow-guide"
+version = "1.0.0"
+description = "Bounded asynchronous JSONL ingestion with replayable SQLite outcomes"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = ["pydantic>=2.10,<3"]
+
+[project.scripts]
+pulseflow = "pulseflow.cli:main"
+pulseflow-bench = "pulseflow.bench:main"
+
+[dependency-groups]
+dev = ["pytest>=8.3", "pytest-asyncio>=1", "ruff>=0.11", "mypy>=1.15"]
+
+[tool.uv.build-backend]
+module-name = "pulseflow"
+
+[tool.ruff]
+target-version = "py313"
+line-length = 96
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
+
+[tool.mypy]
+strict = true
+python_version = "3.13"
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "strict"
+addopts = "-ra --strict-config --strict-markers"

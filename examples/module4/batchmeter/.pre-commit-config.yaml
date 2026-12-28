@@ -1,0 +1,13 @@
+repos:
+  - repo: local
+    hooks:
+      - id: batch-lint
+        name: Ruff lint
+        language: system
+        entry: ruff check --fix
+        types_or: [python, pyi]
+      - id: batch-format
+        name: Ruff format
+        language: system
+        entry: ruff format
+        types_or: [python, pyi]

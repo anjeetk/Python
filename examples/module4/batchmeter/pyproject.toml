@@ -1,0 +1,36 @@
+[build-system]
+requires = ["uv_build>=0.13.15,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "batchmeter"
+version = "0.1.0"
+description = "Validate and summarize bounded batches of integer counts"
+requires-python = ">=3.13"
+dependencies = []
+
+[project.scripts]
+batchmeter = "batchmeter.cli:main"
+
+[tool.ruff]
+target-version = "py313"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unused_configs = true
+
+[tool.pyright]
+pythonVersion = "3.13"
+typeCheckingMode = "strict"
+include = ["src"]
+
+[tool.pytest.ini_options]
+addopts = "-ra --strict-markers --strict-config"
+testpaths = ["tests"]
+markers = ["integration: checks the installed CLI"]
+asyncio_mode = "strict"
