@@ -1,0 +1,22 @@
+# Python runtime artifacts
+__pycache__/
+*.py[cod]
+*.so
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local virtual environments created during labs
+.venv/
+.smoke/
+.pip-check/
+.tools/
+
+# Local SQLite databases from running PulseFlow examples
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+
+# OS / editor clutter
+.DS_Store
+Thumbs.db

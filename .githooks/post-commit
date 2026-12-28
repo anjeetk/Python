@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Allow callers (like scripts/sync.sh) to handle the push themselves
+if [[ "${PYGUIDE_NO_PUSH:-0}" == "1" ]]; then
+  exit 0
+fi
+
+branch="$(git rev-parse --abbrev-ref HEAD)"
+if [[ "$branch" != "main" ]]; then
+  exit 0
+fi
+
+echo "Auto-sync: pushing commit on 'main' to origin (updates GitHub Pages)..."
+if ! git push origin main; then
+  echo "Warning: auto-push failed (you may be offline). Run './scripts/sync.sh' when online." >&2
+fi

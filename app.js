@@ -30,7 +30,24 @@
     ["schedule","Event loop vs. threads","Compare two jobs on two cores. Each job needs three ticks of CPU work and two ticks of I/O."],
     ["pipeline","PulseFlow architecture","Select a stage to inspect its Python excerpt and failure policy. Solid paths carry records. Dashed paths handle failures."]
   ];
-  const tiers = ["Core mental model","Under the hood","Production-grade code","Pitfalls & trade-offs","Senior checkpoint"];
+  const tiers = [
+    "Core mental model",
+    "Under the hood",
+    "Worked example & walkthrough",
+    "Common pitfalls & trade-offs",
+    "Key takeaways & checkpoints",
+    "Practice exercises",
+    "Multiple-choice questions"
+  ];
+  const mod5Tiers = [
+    "Architecture explorer",
+    "Runtime & failure model",
+    "Source, setup & tests",
+    "Performance playbook",
+    "Key takeaways & checkpoints",
+    "Practice exercises",
+    "Multiple-choice questions"
+  ];
   function read(key,fallback){
     try{return JSON.parse(localStorage.getItem("pyguide."+key)) ?? fallback}
     catch{return fallback}
@@ -75,7 +92,7 @@
     register(n,lessons,diagram){
       const group=topics.filter(t=>t.mod===n);
       if(!group.length||!Array.isArray(lessons)||lessons.length!==group.length||
-         !lessons.every(l=>Array.isArray(l.sections)&&l.sections.length===5&&l.sections.every(s=>Array.isArray(s)&&s.length)))
+         !lessons.every(l=>Array.isArray(l.sections)&&(l.sections.length===5||l.sections.length===7)&&l.sections.every(s=>Array.isArray(s)&&s.length)))
         throw Error(`Invalid handbook module ${n}`);
       group.forEach((t,i)=>{t.sections=lessons[i].sections;t.body=JSON.stringify(t.sections).toLowerCase()});
       if(n===5 && Array.isArray(diagram) && diagram.length===8){
@@ -172,19 +189,103 @@
     }
     setTimeout(()=>b.textContent="Copy",1800);
   });
-  const prose=s=>esc(s).replace(/`([^`]+)`/g,"<code>$1</code>");
+  const prose=s=>String(s).split(/(`[^`]+`)/g).map((part,i)=>
+    i%2?`<code>${esc(part.slice(1,-1))}</code>`:esc(part).replace(/\*\*([^*\n]+)\*\*/g,"<strong>$1</strong>")
+  ).join("");
+  const letters=["A","B","C","D"];
+  function renderNested(val){
+    return [val].flat().map(block).join("");
+  }
+  function renderExercise(ex,fallbackNum){
+    const diff=String(ex.difficulty||"Easy");
+    const slug=diff.toLowerCase().replace(/[^a-z]/g,"")||"easy";
+    const num=ex.number??fallbackNum;
+    const title=ex.title?`: ${ex.title}`:"";
+    return `<article class="exercise">
+      <div class="exercise-head"><h3>Exercise ${esc(num)}${esc(title)}</h3><span class="badge badge-${slug}">${esc(diff)}</span></div>
+      <div class="exercise-body">${renderNested(ex.prompt)}</div>
+      ${ex.hint?`<details class="hint"><summary>Hint</summary>${renderNested(ex.hint)}</details>`:""}
+      ${ex.solution?`<details class="solution"><summary>Solution &amp; Walkthrough</summary>${renderNested(ex.solution)}</details>`:""}
+    </article>`;
+  }
+  function renderQuiz(items){
+    const cards=items.map((q,qi)=>{
+      const opts=q.options.map((opt,oi)=>`<button type="button" class="quiz-opt" data-q="${qi}" data-o="${oi}" aria-pressed="false"><span class="opt-key">${letters[oi]||oi+1}</span><span>${prose(opt)}</span></button>`).join("");
+      return `<fieldset class="quiz-q" data-answer="${q.answer}">
+        <legend><span class="q-num">Q${qi+1}</span> ${prose(q.question)}</legend>
+        <div class="quiz-opts">${opts}</div>
+        <div class="quiz-feedback" hidden></div>
+      </fieldset>`;
+    }).join("");
+    const keyRows=items.map((q,qi)=>`<li><strong>Q${qi+1}: ${letters[q.answer]||q.answer+1}</strong> — ${prose(q.explanation)}</li>`).join("");
+    return `<div class="quiz" data-quiz>
+      <div class="quiz-bar"><span class="quiz-score" aria-live="polite">Select an option to check your understanding.</span><button type="button" class="quiz-reset">Reset quiz</button></div>
+      ${cards}
+      <details class="answer-key"><summary>Answer Key &amp; Explanations</summary><ol class="answer-list">${keyRows}</ol></details>
+    </div>`;
+  }
   function block(b){
     if(typeof b==="string")return `<p>${prose(b)}</p>`;
     if(b.code!==undefined)return code(b.code,b.lang,b.caption);
     if(b.note)return `<div class="callout">${prose(b.note)}</div>`;
+    if(b.takeaway){
+      const inner=Array.isArray(b.takeaway)?`<ul>${b.takeaway.map(item=>`<li>${prose(item)}</li>`).join("")}</ul>`:`<p>${prose(b.takeaway)}</p>`;
+      return `<div class="takeaway"><div class="takeaway-label">Key takeaway</div>${inner}</div>`;
+    }
+    if(b.glossary)return `<div class="glossary-box"><div class="glossary-label">Key terms defined</div><dl class="glossary">${b.glossary.map(([term,def])=>`<dt><code>${esc(term)}</code></dt><dd>${prose(def)}</dd>`).join("")}</dl></div>`;
+    if(b.list)return `<ul class="guide-list">${b.list.map(item=>`<li>${prose(item)}</li>`).join("")}</ul>`;
+    if(b.steps)return `<ol class="guide-steps">${b.steps.map(item=>`<li>${prose(item)}</li>`).join("")}</ol>`;
+    if(b.exercise)return renderExercise(b.exercise,b.exercise.number??"");
+    if(b.quiz)return renderQuiz(b.quiz);
     if(b.heading)return `<h3>${esc(b.heading)}</h3>`;
-    if(b.question)return `<details><summary>${esc(b.question)}</summary>${[b.answer].flat().map(block).join("")}</details>`;
+    if(b.question)return `<details><summary>${esc(b.question)}</summary>${renderNested(b.answer)}</details>`;
     if(b.lab&&labs.some(([id])=>id===b.lab))return `<div data-lab="${b.lab}"></div>`;
     if(b.table)return `<div class="scroll"><table>${b.table.map((row,i)=>{
       const tag=i?"td":"th";return `<tr>${row.map(v=>`<${tag}>${prose(v)}</${tag}>`).join("")}</tr>`
     }).join("")}</table></div>`;
     throw Error("Unsupported content block");
   }
+  main.addEventListener("click",e=>{
+    const opt=e.target.closest(".quiz-opt");
+    if(opt){
+      const wrap=opt.closest("[data-quiz]");
+      const fs=opt.closest(".quiz-q");
+      const ans=Number(fs.dataset.answer);
+      const picked=Number(opt.dataset.o);
+      fs.querySelectorAll(".quiz-opt").forEach(btn=>{
+        const oi=Number(btn.dataset.o);
+        btn.classList.remove("selected","correct","incorrect");
+        btn.setAttribute("aria-pressed",String(oi===picked));
+        if(oi===picked)btn.classList.add(oi===ans?"correct":"incorrect");
+        else if(oi===ans&&picked!==ans)btn.classList.add("correct");
+      });
+      fs.dataset.state=picked===ans?"right":"wrong";
+      const fb=fs.querySelector(".quiz-feedback");
+      const keyItem=wrap.querySelectorAll(".answer-list li")[Number(opt.dataset.q)];
+      fb.hidden=false;
+      fb.className="quiz-feedback "+(picked===ans?"is-right":"is-wrong");
+      fb.innerHTML=`<strong>${picked===ans?"Correct!":"Not quite — answer is "+letters[ans]+"."}</strong> `+(keyItem?keyItem.innerHTML.replace(/^<strong>.*?<\/strong>\s*—\s*/,""):"");
+      const allQs=[...wrap.querySelectorAll(".quiz-q")];
+      const answered=allQs.filter(el=>el.dataset.state).length;
+      const right=allQs.filter(el=>el.dataset.state==="right").length;
+      wrap.querySelector(".quiz-score").textContent=`Progress: ${answered} / ${allQs.length} answered · ${right} correct`;
+      return;
+    }
+    const reset=e.target.closest(".quiz-reset");
+    if(reset){
+      const wrap=reset.closest("[data-quiz]");
+      wrap.querySelectorAll(".quiz-q").forEach(fs=>{
+        delete fs.dataset.state;
+        fs.querySelectorAll(".quiz-opt").forEach(btn=>{
+          btn.classList.remove("selected","correct","incorrect");
+          btn.setAttribute("aria-pressed","false");
+        });
+        const fb=fs.querySelector(".quiz-feedback");
+        fb.hidden=true;fb.innerHTML="";
+      });
+      wrap.querySelector(".quiz-score").textContent="Select an option to check your understanding.";
+    }
+  });
 
 
   // Each draw is a pure projection of the current step and control values.
@@ -430,8 +531,12 @@
         <a class="btn" href="#labs/${id}">Open lab · ${esc(title)} →</a>`;
     }
     const next=topics[topics.indexOf(t)+1];
-    const labels=t.mod===5?["Architecture explorer","Runtime & failure model","Source, setup & tests","Performance playbook","Senior checkpoint"]:tiers;
-    return head+t.sections.map((blocks,i)=>`<section id="part-${i+1}"><h2>${esc(labels[i])}</h2>${blocks.map(block).join("")}</section>`).join("")+
+    const labels=t.mod===5?mod5Tiers:tiers;
+    return head+t.sections.map((blocks,i)=>{
+      let exIdx=0;
+      const body=blocks.map(b=>b?.exercise?renderExercise(b.exercise,b.exercise.number??++exIdx):block(b)).join("");
+      return `<section id="part-${i+1}"><h2>${esc(labels[i])}</h2>${body}</section>`;
+    }).join("")+
       `<div class="foot"><button class="primary" id="complete"></button><a href="#${next?.id||"labs"}">${esc(next?.title||"Interactive labs")} →</a></div>`;
   }
   let page="", revision=0, sections=[];

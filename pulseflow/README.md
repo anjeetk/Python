@@ -1,10 +1,24 @@
 # PulseFlow
 
-PulseFlow processes newline-delimited telemetry with a bounded asyncio pipeline and a file-backed SQLite store. It is a local reference implementation for Python 3.13+. Use a regular, immutable input file, a local disk and one supervising CLI process per dataset.
+PulseFlow is a local, fault-tolerant **asynchronous data pipeline** written for **Python 3.13+**. It reads telemetry records from a **JSON Lines** file (one JSON object per line), validates each record, computes a numeric summary (`energy`), and stores the results safely in a **SQLite** database.
 
-## Quick start
+## Key Terms Used Here
 
-From this directory, use Python 3.13 and uv with access to the package index for the first installation. The first sync resolves dependencies and creates uv.lock. Review and commit that lock for your deployment. A pre-resolved third-party lock is not included.
+- **JSON Lines (`.jsonl`):** A plain text file where every line is its own self-contained JSON object.
+- **Bounded queue & backpressure:** A waiting line with a maximum size. When workers fall behind, the reader pauses instead of filling up all your RAM.
+- **Idempotency (safe replay):** Running the same input more than once produces the same final database state without duplicating records.
+- **Dead-letter queue (DLQ):** A quarantine table in SQLite where invalid or repeatedly failing records are saved for inspection instead of stopping the whole pipeline.
+- **Circuit breaker:** A safety switch that temporarily stops sending requests to a failing database/sink so it isn't overwhelmed.
+
+> **Designed for:** One local, unchanged input file on a local disk, run by a single supervising CLI process per SQLite database.
+
+---
+
+## Quick Start
+
+### Option A: Using `uv` (Recommended)
+
+Run these commands inside the `pulseflow/` folder. *(The first `uv sync` needs internet access to download Pydantic and generate `uv.lock`. Commit that lockfile in real projects.)*
 
 ```bash
 uv sync --python 3.13
@@ -13,22 +27,46 @@ uv run --locked pulseflow examples/events.jsonl --db run.sqlite3
 uv run --locked pulseflow examples/invalid.jsonl --db run.sqlite3
 ```
 
-In a fresh database expect two new events and one duplicate on the first run. A second run reports three duplicates. The third command deliberately returns 2 and records three invalid rows. Exit 0 means all inputs were stored or duplicates. Exit 1 means a fatal operational failure. Usage errors also return 2. A drained interrupt returns 130. The summary is JSON on stdout. Operational JSON logs go to stderr.
+**What happens on each command:**
+1. **`uv sync`** creates the virtual environment and resolves dependencies.
+2. **First `events.jsonl` run** (fresh DB) stores **2 new events** and recognizes **1 duplicate** → exits with **`0`**.
+3. **Second `events.jsonl` run** (same DB) recognizes **all 3 rows as duplicates** → exits with **`0`**.
+4. **`invalid.jsonl` run** quarantines **3 bad rows** into the DLQ table → deliberately exits with **`2`**.
 
-Alternative with pip in an activated Python 3.13 virtual environment:
+### Exit Codes & Output Streams
+
+| Exit Code | Meaning |
+| --- | --- |
+| **`0`** | Every input line was stored or matched an existing duplicate. |
+| **`2`** | One or more invalid/rejected records were sent to the DLQ, *or* there was a CLI usage error. |
+| **`1`** | Fatal operational failure (e.g., storage failure or oversized line). |
+| **`130`** | Graceful shutdown triggered by `SIGINT` / `SIGTERM` after draining accepted work. |
+
+- **Final summary:** Printed as JSON to **`stdout`** (easy for scripts to parse).
+- **Operational logs:** Printed as JSON to **`stderr`** (kept separate from the summary).
+
+### Option B: Using `pip` or Running Directly from Source
+
+Inside an activated Python 3.13 virtual environment:
 
 ```bash
 python -m pip install .
 pulseflow examples/events.jsonl --db run.sqlite3
 ```
 
-The wheel installs the CLI and benchmark. Run the examples and tests from this source project. If Pydantic v2 is already installed, the source also runs without installation on POSIX:
+If **Pydantic v2** is already installed, you can also run directly from source without installing on POSIX systems:
 
 ```bash
 PYTHONPATH=src python3.13 -m pulseflow.cli examples/events.jsonl --db local.sqlite3
 ```
 
-## Inspect and replay
+*(Note: The built wheel installs the `pulseflow` CLI and `pulseflow-bench` benchmark command. Keep using this source directory when running the example files and test suite.)*
+
+---
+
+## Inspecting Results & How Replay Works
+
+Query the SQLite database to verify what PulseFlow stored:
 
 ```bash
 uv run --locked python - <<'PY'
@@ -41,23 +79,47 @@ with closing(sqlite3.connect("run.sqlite3")) as db:
 PY
 ```
 
-Expected energies are 25 and 8. The DLQ view includes raw payloads. Restrict access to the database and its WAL files, apply retention and avoid printing payloads in routine diagnostics.
+**Expected energies:** **`25`** and **`8`**.
 
-Each JSON object has an ASCII event_id of 1–80 letters, digits, underscores or hyphens and 1–4096 integer samples in [-1000000, 1000000]. Fields are strict and additional fields are rejected. The physical line including its terminator must be at most 65536 bytes. An oversized line stops the run instead of being split or buffered without limit. Repair it before retrying. Ordinary malformed lines go to the DLQ.
+> **Privacy & security tip:** The `dlq` table stores raw input payloads so you can debug failures. Protect access to the database and its `-wal` files, set a retention policy, and avoid printing raw payloads in normal logs.
 
-Ingestion is replay-based. Keep the original file until outcomes are verified. On restart rerun the unchanged file against the same database. Every row is processed again. A record key combines a SHA-256 fingerprint of its exact bytes with its one-based line number. Use a separate database per dataset. Changing bytes or order changes those keys. A corrected line creates a new outcome and does not automatically retire the old invalid row.
+### Input Validation Rules
 
-The sink stores one canonical body and energy per event ID. Equal replays converge. Two different bodies sharing one ID cause a conflict for the later commit. Workers may finish out of order, so first commit wins, not necessarily first line. Stable success cannot be overwritten by a delayed DLQ write. A later success clears an earlier transient DLQ status for the same record. A shared-storage outage can prevent DLQ writes too. Such failures abort the run. This design does not provide exactly-once delivery to external systems.
+Each line must satisfy strict rules before it reaches the database:
+- **Line length:** At most **65,536 bytes** including the newline terminator. An oversized line **stops the run** immediately rather than splitting the line or buffering unbounded memory—fix it before retrying.
+- **`event_id`:** ASCII string, 1–80 characters, letters/digits/underscores/hyphens only.
+- **`samples`:** List of 1–4,096 integers, each between `-1,000,000` and `1,000,000`.
+- **No extra fields:** Unexpected JSON keys are rejected and sent to the DLQ.
 
-## Capacity and shutdown
+### Replay, Conflicts & Failure Guarantees
+
+- **Record identity:** Each input row gets a key combining the **SHA-256 fingerprint** of its exact bytes and its **1-based line number**. Keep the original file unchanged until you verify outcomes. Use **one database per dataset**—editing bytes or reordering lines changes record keys.
+- **One canonical event per ID:** Replaying an identical body converges cleanly. If two *different* bodies share the same `event_id`, the later commit is quarantined as a conflict. Because workers can finish out of order, **first commit wins** (not necessarily first line).
+- **Safe status transitions:** A delayed DLQ write cannot overwrite a committed success. A later successful replay clears an earlier transient DLQ row for that same record.
+- **Shared-storage outage:** If SQLite itself fails, even DLQ writes may fail, so PulseFlow aborts the run.
+- **Boundary:** PulseFlow does **not** guarantee exactly-once delivery to external APIs or webhooks.
+
+---
+
+## Tuning Capacity & Graceful Shutdown
 
 ```bash
 uv run --locked pulseflow examples/events.jsonl --db cpu.sqlite3 --workers 4 --capacity 32 --concurrency 2 --processes 2 --grace 10
 ```
 
-The queue bound excludes workers, the current producer item, parsed values, SQLite buffers and native work. Workers share a per-process breaker and semaphore for sink attempts. Rejections bypass that breaker. Send SIGINT or SIGTERM to the main process. It requests stop, finishes an already blocked admission and drains accepted items. The grace timer bounds cooperative waiting. It cannot forcibly interrupt an OS call, thread or process-pool shutdown. Use an external supervisor with a longer termination deadline. After forced termination, inspect outcomes and replay.
+- **`--capacity`** limits only items waiting in the bounded queue (it does *not* count items already inside workers, the producer's current line, parsed values, SQLite buffers, or native memory).
+- **`--concurrency`** sets the shared semaphore limit for simultaneous sink attempts. *(Early validation rejections bypass the circuit breaker.)*
+- **`--workers`** sets the number of `asyncio` worker tasks in the `TaskGroup`.
+- **`--processes`** enables process-pool workers for heavier CPU work.
+- **`--grace`** bounds how long PulseFlow waits cooperatively after **`SIGINT` or `SIGTERM`** to finish an in-progress admission and drain accepted items.
 
-## Tests and performance
+> **Shutdown caveat:** A grace timer cannot forcibly interrupt a blocked OS call or stuck process-pool shutdown. In production, use an external process supervisor with a slightly longer hard-stop timeout. After any forced kill, inspect the database and safely replay the file.
+
+---
+
+## Tests, Checks & Benchmarks
+
+Run inside `pulseflow/`:
 
 ```bash
 uv run --locked pytest -q
@@ -68,15 +130,25 @@ uv run --locked pulseflow-bench --count 2000 --width 32 --trace
 uv build
 ```
 
-The unittest suites also run without pytest in an environment with Pydantic v2:
+You can also run the built-in `unittest` suites without `pytest` (with Pydantic v2 installed):
 
 ```bash
 PYTHONPATH=src python3.13 -m unittest discover -s tests -p 'test_p*.py' -v
 PYTHONPATH=src python3.13 -m unittest discover -s tests -p test_signals.py -v
 ```
 
-The benchmark uses synthetic in-memory JSON generation and a fresh temporary SQLite database. It excludes file reading, file fingerprints and schema initialization. Trace mode reports peak traced Python allocations. Compare independent runs, including the real CLI on the target filesystem. The loop monitor targets 10 ms ticks and retains 10000 recent lags. It omits p95 when fewer than 20 samples are available.
+### Understanding `pulseflow-bench`
 
-## Verification in the authoring environment
+- Generates synthetic JSON data in memory and writes to a fresh temporary SQLite database.
+- Excludes disk reading, file hashing, and schema creation—so always also time the real CLI on your target disk!
+- **`--trace`** reports peak Python allocations tracked by `tracemalloc`.
+- The event-loop monitor checks roughly every **10 ms** and keeps the most recent **10,000** lag samples (`p95` lag is omitted when fewer than 20 samples are recorded).
 
-The target distribution requires Python 3.13+. Source-level integration and benchmark runs used Python 3.12.16 with Pydantic 2.13.4. Python 3.13.5 compiled the source and ran the dependency-free policy suite. Pytest, Ruff, mypy and the full Python 3.13 dependency environment were unavailable. See the handbook for the fault model, architecture explorer and complete source.
+---
+
+## Verification Notes
+
+- Target requirement is **Python 3.13+**.
+- Source-level integration and benchmark runs during authoring used **Python 3.12.16** with **Pydantic 2.13.4**.
+- **Python 3.13.5** compiled the source and passed the dependency-free policy test suite.
+- `pytest`, `ruff`, `mypy`, and the full Python 3.13 dependency stack were unavailable in the authoring environment. See Module 5 of the browser handbook for the interactive architecture explorer, fault model, and full source listings.

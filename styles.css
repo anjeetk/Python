@@ -158,3 +158,49 @@ main details pre{max-height:60vh}
 main details summary{overflow-wrap:anywhere}
 main details[open]{min-width:0}
 @media(max-width:550px){.canvas svg.flow{min-width:0}.flow .node text{font-size:16px}.flow .node text+text{font-size:15px}}
+
+/* Beginner-friendly study blocks: lists, takeaways, glossary, exercises, quizzes */
+.guide-list,.guide-steps{margin:12px 0 18px;padding-left:24px}
+.guide-list li,.guide-steps li{margin:7px 0}
+.takeaway,.glossary-box{border-radius:11px;padding:16px 19px;margin:20px 0;border:1px solid var(--line)}
+.takeaway{background:var(--mint);border-left:4px solid var(--accent)}
+.takeaway-label,.glossary-label{font:700 12px/1.4 var(--mono);letter-spacing:1.1px;text-transform:uppercase;color:var(--accent);margin-bottom:8px}
+.takeaway p:last-child,.takeaway ul:last-child{margin-bottom:0}
+.takeaway ul{margin:0;padding-left:20px}
+.takeaway li{margin:5px 0}
+.glossary-box{background:var(--soft)}
+.glossary{display:grid;grid-template-columns:max-content 1fr;gap:8px 18px;margin:0;align-items:baseline}
+.glossary dt{font-weight:650}
+.glossary dd{margin:0;color:var(--sub)}
+@media(max-width:600px){.glossary{grid-template-columns:1fr;gap:2px 0}.glossary dd{margin-bottom:10px}}
+.exercise{border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:18px 0;background:var(--paper)}
+.exercise-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.exercise-head h3{margin:0;font-size:19px}
+.badge{font:650 11px/1.2 var(--mono);text-transform:uppercase;letter-spacing:.08em;padding:4px 9px;border-radius:999px;border:1px solid var(--line)}
+.badge-easy{background:var(--mint);color:var(--accent);border-color:var(--accent)}
+.badge-medium{background:color-mix(in srgb,var(--amber) 14%,transparent);color:var(--amber);border-color:var(--amber)}
+.badge-challenging{background:color-mix(in srgb,var(--blue) 14%,transparent);color:var(--blue);border-color:var(--blue)}
+.exercise-body p:first-child{margin-top:4px}
+main details.hint{border-style:dashed;background:var(--soft)}
+main details.hint summary{color:var(--amber)}
+main details.solution{border-left:3px solid var(--accent)}
+.quiz{margin:16px 0}
+.quiz-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--soft);font-size:14px}
+.quiz-score{color:var(--sub);font-weight:550}
+.quiz-q{border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:14px 0;background:var(--paper)}
+.quiz-q legend{font-weight:650;padding:0 6px;line-height:1.45}
+.q-num{display:inline-block;font:700 12px/1 var(--mono);background:var(--mint);color:var(--accent);padding:3px 7px;border-radius:6px;margin-right:6px;vertical-align:1px}
+.quiz-opts{display:grid;gap:8px;margin-top:12px}
+.quiz-opt{display:flex;align-items:flex-start;gap:10px;text-align:left;width:100%;padding:10px 12px;border-radius:9px;background:var(--paper);border:1px solid var(--line);font-weight:450}
+.quiz-opt:hover{border-color:var(--accent);background:var(--soft)}
+.opt-key{flex:0 0 24px;height:24px;display:inline-grid;place-items:center;border-radius:6px;background:var(--soft);font:700 12px/1 var(--mono);color:var(--sub);border:1px solid var(--line)}
+.quiz-opt.correct{border-color:var(--accent);background:var(--mint);color:var(--ink)}
+.quiz-opt.correct .opt-key{background:var(--accent);color:var(--paper);border-color:var(--accent)}
+.quiz-opt.incorrect{border-color:#c2413b;background:color-mix(in srgb,#c2413b 12%,transparent)}
+.quiz-opt.incorrect .opt-key{background:#c2413b;color:#fff;border-color:#c2413b}
+.quiz-feedback{margin-top:10px;padding:10px 13px;border-radius:8px;font-size:14px;line-height:1.5}
+.quiz-feedback.is-right{background:var(--mint);color:var(--ink);border-left:3px solid var(--accent)}
+.quiz-feedback.is-wrong{background:color-mix(in srgb,#c2413b 10%,transparent);color:var(--ink);border-left:3px solid #c2413b}
+main details.answer-key{margin-top:18px;background:var(--soft);border-left:3px solid var(--accent)}
+.answer-list{margin:8px 0 2px;padding-left:22px}
+.answer-list li{margin:8px 0;font-size:15px}

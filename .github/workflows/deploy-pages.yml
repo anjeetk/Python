@@ -1,0 +1,81 @@
+name: Deploy Python Field Guide to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  validate-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js for handbook validation
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate JavaScript syntax and module schemas
+        run: |
+          node --check app.js
+          for f in data/module*.js; do
+            node --check "$f"
+          done
+          node -e '
+            const fs = require("fs");
+            const vm = require("vm");
+            const expected = {1: 12, 2: 13, 3: 13, 4: 13, 5: 1};
+            for (const [n, count] of Object.entries(expected)) {
+              let got = null;
+              const src = fs.readFileSync(`data/module${n}.js`, "utf8");
+              vm.runInNewContext(src, {
+                window: {},
+                PythonGuide: { register(mod, lessons, diagram) { got = { mod, lessons, diagram }; } }
+              });
+              if (!got || got.mod !== Number(n) || got.lessons.length !== count) {
+                throw new Error(`Module ${n} failed count check`);
+              }
+              for (const [i, l] of got.lessons.entries()) {
+                if (!Array.isArray(l.sections) || (l.sections.length !== 5 && l.sections.length !== 7)) {
+                  throw new Error(`Module ${n} lesson ${i + 1} has invalid section count`);
+                }
+                if (l.sections.some(s => !Array.isArray(s) || s.length === 0)) {
+                  throw new Error(`Module ${n} lesson ${i + 1} has an empty section`);
+                }
+              }
+              if (Number(n) === 5 && (!Array.isArray(got.diagram) || got.diagram.length !== 8)) {
+                throw new Error("Module 5 diagram must have 8 stages");
+              }
+              console.log(`OK: module${n}.js (${count} lessons)`);
+            }
+          '
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "."
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    needs: validate-and-build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
